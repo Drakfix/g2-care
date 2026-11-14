@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template: build.sh fills in @PACKAGE@, @VCODE@, @VNAME@, @MINSDK@, @TARGETSDK@, @DEBUGGABLE@ and drops the
+     FULL-ONLY blocks for the basic build.
+     full  (targetSdk 22): SettingsProvider only warns (instead of throwing) when apps targeting API <= 22 write
+           non-public system keys like fan_mode, so this build can flip Retroid's fan mode itself.
+           Install: adb install with the flag bypass-low-target-sdk-block, then appops WRITE_SETTINGS allow.
+     basic (targetSdk 35): installs normally; Retroid's fan tile is the switch (Off = curve). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="@PACKAGE@"
+    android:versionCode="@VCODE@"
+    android:versionName="@VNAME@">
+
+    <uses-sdk android:minSdkVersion="@MINSDK@" android:targetSdkVersion="@TARGETSDK@" />
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- FULL-ONLY -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- /FULL-ONLY -->
+
+    <application
+        android:label="G2 Fan Curve"
+        android:icon="@android:drawable/ic_menu_rotate"
+        android:debuggable="@DEBUGGABLE@"
+        android:allowBackup="false"
+        android:directBootAware="true">
+
+        <activity
+            android:name="io.github.drakfix.g2fancurve.MainActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="io.github.drakfix.g2fancurve.FanService"
+            android:exported="false"
+            android:directBootAware="true"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Fan curve controller for a handheld without kernel fan control" />
+        </service>
+
+        <!-- FULL-ONLY -->
+        <service
+            android:name="io.github.drakfix.g2fancurve.FanTileService"
+            android:exported="true"
+            android:label="Fan curve"
+            android:icon="@android:drawable/ic_menu_rotate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <!-- /FULL-ONLY -->
+
+        <receiver
+            android:name="io.github.drakfix.g2fancurve.BootReceiver"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

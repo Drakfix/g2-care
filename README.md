@@ -1,0 +1,108 @@
+# G2 Fan Curve
+
+A custom fan curve for the **Retroid Pocket G2** that lets the fan **switch off completely** when the device is cool, with no root needed.
+
+The stock *Smart* fan mode on the G2 never stops the fan while the screen is on: it holds at least 24% (about 4,500 RPM) even at idle. This app replaces that with a curve that stays silent at idle and in light games, ramps up under load, and also watches the battery temperature.
+
+> Not affiliated with or endorsed by Retroid. Built and tested on one G2 (Android 15, build AQ3A.250226.002). Use at your own risk.
+
+## What the curve does
+
+| Condition | Fan |
+|---|---|
+| Cool: SoC sensor below ~47 °C, board ("skin") sensors below 41 °C, battery below 37 °C | **Off** |
+| Warming up: SoC 47 → 55 °C, or skin 41 → 44 °C | 12% → 24% |
+| Under load: SoC 55 → 70 °C, or skin 44 → 46 °C | 24% → 50% |
+| Heavy load (SoC ≥ 70 °C, skin 46–50 °C) | 50%: the same ceiling as stock Smart/Sport |
+| Hot step: skin 50 → 53 °C | 50% → 70% (70% is the maximum stock *Custom* mode allows) |
+| Battery 37 → 39 °C | at least 50% → 70% |
+| Screen off | Off |
+
+Details that keep it quiet and stable:
+- The SoC reading is smoothed over about 20 s, so short spikes such as app launches and shader compiles don't start the fan.
+- The SoC trigger is ignored for the first 90 s after boot, because boot load holds it at 70–77 °C.
+- Once on, the fan runs at least 2 minutes, and only stops after 60 s of cool readings (SoC below 44 °C, skin below 39 °C, battery below 36 °C).
+- A short 20% kick starts it from a stop. The fan stalls below about 10%, so 12% is the lowest running speed.
+
+What it was like on the developer's G2:
+- **NES, SNES, PS1-era ports:** the fan stays off, or at an inaudible 12–20%.
+- **Skate 3 port:** it reaches the 50% ceiling within about a minute of heavy load, and the hot step after about 5 minutes.
+- **Battery:** in Skate 3 it rose only about 0.3 °C per minute.
+
+## Two versions
+
+| | **G2FanCurve-x.y.z.apk** (basic) | **G2FanCurve-x.y.z-full-adb.apk** (full) |
+|---|---|---|
+| Install | Tap the APK, like any app | Needs a PC with adb (see below) |
+| Curve, hot step, battery rule, start at boot | ✅ | ✅ |
+| On/off switch | Retroid's own **Fan** tile: **Off** = curve, any other mode = stock | Its own **Fan curve** Quick Settings tile |
+| Stop | Stops the curve and leaves the fan at 24%; then set Retroid's Fan tile to Smart | Stops the curve and puts Retroid's previous mode (Smart) back |
+| Charger plugged in | Retroid switches its Fan tile to Smart; set it back to Off to keep the curve | Switches back to the curve automatically (can be turned off in the app) |
+| Reboot with the charger in | Retroid forces Smart; set the Fan tile to Off again | Takes control back automatically |
+
+Why two versions? Retroid's fan mode is a non-public Android system setting. Android lets an app change it only if the app is built for an old Android version (API 22). Android 15 refuses to install such apps normally, so the full version can only be installed with adb. The basic version is built for current Android, so it can't change the fan mode itself; you switch with Retroid's tile instead.
+
+Both versions use the same app ID, so install only one. Moving from full to basic is a normal update. Moving from basic back to full needs an uninstall first.
+
+## Install
+
+### Basic
+
+1. Download `G2FanCurve-x.y.z.apk` from [Releases](../../releases) and open it on the G2. Allow installing from that source if asked.
+2. Open **G2 Fan Curve**, allow notifications, and tap **Start curve**.
+3. Pull down Quick Settings and set Retroid's **Fan** tile to **Off**. The app's notification now shows "Fan off · …".
+
+### Full (adb)
+
+1. Turn on **Developer options → Wireless debugging** (or USB debugging) and connect adb from a PC.
+2. Download `G2FanCurve-x.y.z-full-adb.apk` from [Releases](../../releases), then run:
+   ```bash
+   adb install --bypass-low-target-sdk-block G2FanCurve-x.y.z-full-adb.apk
+   adb shell appops set io.github.drakfix.g2fancurve WRITE_SETTINGS allow
+   ```
+3. Open **G2 Fan Curve** on the G2. Android shows a one-time permission review screen: tap **Continue**. Then tap **Start curve**.
+4. Optionally add the **Fan curve** tile: Quick Settings → pencil icon → drag it in.
+
+Android may show an "app built for an older version of Android" note when you open the full version. That's expected and harmless.
+
+## Using it
+
+- **Notification:** shows the current state, for example `Fan 24% · 52 °C · skin 44 °C · battery 31.0 °C`, plus a Stop button.
+- **App screen:** the same status, Start/Stop, and the recent log.
+- **Retroid's Fan tile** always wins: pick Smart, Sport, Quiet or Custom there and the app steps aside until the tile is back on **Off**.
+- **Uninstalling:** stop the curve first, so Retroid's Fan tile isn't left on Off with nothing driving the fan.
+
+## How it works
+
+- **Fan hardware:** the G2's fan is driven through `/sys/class/gpio5_pwm2/`. `duty` is in ns of a 50,000 ns period (5000 = 10%), `state` switches it on or off, and `speed` is the tachometer RPM. These files are world-writable, so a normal app can drive the fan.
+  - This only works because SELinux is in **permissive** mode on the G2's stock firmware: the policy would deny app access to these files, but permissive mode lets it through.
+  - If a future firmware switches SELinux to enforcing, the app won't be able to drive the fan.
+- **Stock control:** Retroid's settings app (`com.rp.settings`) runs the stock modes from the `system` setting `fan_mode`: 0 Off, 1 Quiet, 4 Smart, 5 Sport, 6 Custom.
+  - On the G2, Smart is 24% below 48 °C, rising to 50% at 85 °C on `thermal_zone0`.
+  - Quiet is a fixed 24% and Sport a fixed 50%. Custom is fixed between 50% and 70%.
+  - None of them switches off while the screen is on.
+- **Taking over:** with `fan_mode` = 0, Retroid's app stops touching the fan, and this app drives it instead:
+  - it reads `thermal_zone0`, the hottest `sys-therm-*` zone and the battery temperature every 3 s;
+  - it backs off whenever `fan_mode` is anything else.
+- **Charger and screen:** Retroid's app forces Smart when a charger is plugged in, and restores the previous mode on unplug only if the screen is on. It switches the fan off when the screen turns off.
+- **Tachometer glitch:** once, after about 1.5 minutes at 70% under heavy heat, the tachometer stopped reporting (it read 0 RPM) while the fan kept spinning, and a reboot fixed it. The curve doesn't use the RPM reading.
+
+## Building
+
+```bash
+./build.sh            # both versions -> dist/
+./build.sh basic      # or: full
+```
+
+It needs the Android SDK (build-tools plus *Android SDK Platform 35*) and a JDK 17+; no Gradle. It finds Android Studio's SDK and bundled JDK automatically, or you can set `ANDROID_HOME` and `JAVA_HOME`. By default it signs with a throwaway debug key; release builds pass `KEYSTORE`, `KEY_ALIAS` and `KEYSTORE_PASS`.
+
+`tools/` has on-device test scripts (load ramp, simulated charger, simulated battery temperature, tile). Run them with:
+
+```bash
+adb push tools /data/local/tmp/g2fc
+adb shell sh /data/local/tmp/g2fc/test_load.sh
+```
+
+## License
+
+[MIT](LICENSE)
