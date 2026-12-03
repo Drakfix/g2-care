@@ -43,6 +43,17 @@ class ChargeLimiter {
     static boolean once(Context c) { return FanService.prefs(c).getBoolean("lim_once", false); }
     static void setOnce(Context c, boolean on) { FanService.prefs(c).edit().putBoolean("lim_once", on).apply(); }
 
+    /** The part of a limiter status line after "Charge limit N%: ". */
+    static String body(String status) {
+        int i = status.indexOf(": ");
+        return i >= 0 ? status.substring(i + 2) : status;
+    }
+    /** One word for the tile / pill: Holding, Charging, Waiting, or "". */
+    static String shortState(String status) {
+        String l = body(status).toLowerCase();
+        return l.startsWith("holding") ? "Holding" : l.startsWith("charging") ? "Charging" : l.startsWith("waiting") ? "Waiting" : "";
+    }
+
     static boolean supported() { return new File(EN).exists() && new File(SEP).exists(); }
 
     /** "health 100% · 145 cycles" from the fuel gauge, or "" when unreadable. */
@@ -53,7 +64,7 @@ class ChargeLimiter {
     }
 
     private final Context ctx;
-    private boolean holding, forced, plugged, errLogged, unsupportedLogged;
+    private boolean holding, forced, plugged, errLogged, unsupportedLogged, wasOn;
     private int level;
     private String status = "";
 
@@ -70,6 +81,7 @@ class ChargeLimiter {
     }
 
     private void evaluate() {
+        if (wasOn != isOn(ctx)) { wasOn = isOn(ctx); log(wasOn ? "on, limit " + limit(ctx) + "%" : "off"); }
         if (!isOn(ctx)) {
             if (forced) release("limiter off");
             holding = false;

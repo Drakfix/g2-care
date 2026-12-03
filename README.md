@@ -1,6 +1,6 @@
-# G2 Fan Curve
+# G2 Care
 
-A custom fan curve and a **charge limiter** for the **Retroid Pocket G2**, with no root needed. The fan can **switch off completely** when the device is cool, and the battery can be held at a level you choose (for example 80%) while plugged in.
+**G2 Care** is a custom fan curve and a **charge limiter** for the **Retroid Pocket G2**, with no root needed. The fan can **switch off completely** when the device is cool, and the battery can be held at a level you choose (for example 80%) while plugged in.
 
 The stock *Smart* fan mode on the G2 never stops the fan while the screen is on: it holds at least 24% (about 4,500 RPM) even at idle. This app replaces that with a curve that stays silent at idle and in light games, ramps up under load, and also watches the battery temperature.
 
@@ -31,7 +31,7 @@ What it was like on the developer's G2:
 
 ## Charge limiter
 
-Holds the battery at a limit (50–95%, default 80%) while a charger is plugged in, so the cell isn't left at 100%. Turn it on in the app, pick the limit with the slider, done. It works in both versions, with or without the fan curve, and starts at boot.
+Holds the battery at a limit (50–95%, default 80%) while a charger is plugged in, so the cell isn't left at 100%. Turn it on in the app or with the **Charge limit** quick-settings tile (both versions), pick the limit with the slider, done. It works in both versions, with or without the fan curve, and starts at boot.
 
 - **Why it needs an app:** the G2's *bypass charging* (Retroid's `is_charging_separation`) only holds the battery while the screen is on. About 3 seconds after the screen turns off, Retroid's code switches charging back on and the battery charges to 100% at around 4.6 A. The limiter watches for that and puts the switches back within about a second.
 - **At or above the limit:** charging stops and the charger powers the console directly (bypass), so the battery idles instead of cycling.
@@ -40,7 +40,7 @@ Holds the battery at a limit (50–95%, default 80%) while a charger is plugged 
 - **Battery health:** the app shows the fuel gauge's state of health and cycle count.
 - **How:** it writes `/sys/class/qcom-battery/charging_enable` and `charger_set_separation` (both world-writable; like the fan, this relies on SELinux being permissive). If a future firmware stops allowing that, the app says so and leaves charging alone.
 - **If the app is killed:** the switches stay as they were until Retroid next changes them (the next screen on/off), so at worst the battery charges as it did before.
-- Tested on one G2 with the charger plugged in (hold through screen-off, limit change, release, charge-to-100%-once, boot). Not tested: unplugged behaviour of the switches and other chargers.
+- Tested on one G2 (hold through screen-off, limit change, release, charge-to-100%-once, boot; unplugged it behaves like stock). Not tested: other chargers.
 
 ## Two versions
 
@@ -62,7 +62,7 @@ Both versions use the same app ID, so install only one. Moving from full to basi
 ### Basic
 
 1. Download `G2FanCurve-x.y.z.apk` from [Releases](../../releases) and open it on the G2. Allow installing from that source if asked.
-2. Open **G2 Fan Curve**, allow notifications, and tap **Start curve**.
+2. Open **G2 Care**, allow notifications, and tap **Start curve**.
 3. Pull down Quick Settings and set Retroid's **Fan** tile to **Off**. The app's notification now shows "Fan off · …".
 
 ### Full (adb)
@@ -73,7 +73,7 @@ Both versions use the same app ID, so install only one. Moving from full to basi
    adb install --bypass-low-target-sdk-block G2FanCurve-x.y.z-full-adb.apk
    adb shell appops set io.github.drakfix.g2fancurve WRITE_SETTINGS allow
    ```
-3. Open **G2 Fan Curve** on the G2. Android shows a one-time permission review screen: tap **Continue**. Then tap **Start curve**.
+3. Open **G2 Care** on the G2. Android shows a one-time permission review screen: tap **Continue**. Then tap **Start curve**.
 4. Optionally add the **Fan curve** tile: Quick Settings → pencil icon → drag it in.
 
 Android may show an "app built for an older version of Android" note when you open the full version. That's expected and harmless.

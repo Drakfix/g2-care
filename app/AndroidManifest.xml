@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Template: build.sh fills in @PACKAGE@, @VCODE@, @VNAME@, @MINSDK@, @TARGETSDK@, @DEBUGGABLE@ and drops the
+<!-- Template: build.sh fills in @APPNAME@, @PACKAGE@, @VCODE@, @VNAME@, @MINSDK@, @TARGETSDK@, @DEBUGGABLE@ and drops the
      FULL-ONLY blocks for the basic build.
      full  (targetSdk 22): SettingsProvider only warns (instead of throwing) when apps targeting API <= 22 write
            non-public system keys like fan_mode, so this build can flip Retroid's fan mode itself.
@@ -23,8 +23,8 @@
     <!-- /FULL-ONLY -->
 
     <application
-        android:label="G2 Fan Curve"
-        android:icon="@android:drawable/ic_menu_rotate"
+        android:label="@APPNAME@"
+        android:icon="@drawable/ic_launcher"
         android:debuggable="@DEBUGGABLE@"
         android:allowBackup="false"
         android:directBootAware="true">
@@ -36,6 +36,9 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>   <!-- long-press on a quick-settings tile -->
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
 
@@ -49,12 +52,24 @@
                 android:value="Fan curve and charge limiter for a handheld without kernel fan or charge control" />
         </service>
 
+        <service
+            android:name="io.github.drakfix.g2fancurve.ChargeTileService"
+            android:exported="true"
+            android:label="Charge limit"
+            android:icon="@android:drawable/ic_lock_idle_charging"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <!-- FULL-ONLY -->
         <service
             android:name="io.github.drakfix.g2fancurve.FanTileService"
             android:exported="true"
             android:label="Fan curve"
-            android:icon="@android:drawable/ic_menu_rotate"
+            android:icon="@drawable/ic_tile_fan"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

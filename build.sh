@@ -16,12 +16,14 @@
 # Other:
 #   DEBUGGABLE=true                   mark the APK debuggable (lets `adb shell run-as` read the app's log)
 #   PACKAGE=...                       build under another application id (e.g. side-by-side testing)
+#   APPNAME=...                       launcher label (default: G2 Care)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VCODE=4
-VNAME=0.4.0
+VCODE=7
+VNAME=0.5.1
 PACKAGE=${PACKAGE:-io.github.drakfix.g2fancurve}
+APPNAME=${APPNAME:-G2 Care}        # launcher label (no & or / in it: it goes through sed)
 DEBUGGABLE=${DEBUGGABLE:-false}
 OUT=dist
 WORK=build
@@ -67,6 +69,7 @@ fi
 
 # --- compile (same code for both builds; it checks its own targetSdk at runtime) ---------------
 rm -rf $WORK && mkdir -p $WORK/classes $WORK/dex $OUT
+"$BT/aapt2$EXE" compile --dir app/res -o $WORK/res.zip
 "$JBIN/javac$EXE" --release 17 -Xlint:-options -classpath "$JAR" -d $WORK/classes $(find app/src -name '*.java')
 "$JBIN/java$EXE" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 34 --lib "$JAR" \
     --output $WORK/dex $(find $WORK/classes -name '*.class')
@@ -75,10 +78,10 @@ build_flavor() {   # flavor minSdk targetSdk outname
   local f=$1 W=$WORK/$1 sfx=""
   if [ "$f" = full ]; then sfx=-full; fi
   mkdir -p $W
-  sed -e "s/@PACKAGE@/$PACKAGE/; s/@VCODE@/$VCODE/; s/@VNAME@/$VNAME$sfx/; s/@DEBUGGABLE@/$DEBUGGABLE/" \
+  sed -e "s/@APPNAME@/$APPNAME/; s/@PACKAGE@/$PACKAGE/; s/@VCODE@/$VCODE/; s/@VNAME@/$VNAME$sfx/; s/@DEBUGGABLE@/$DEBUGGABLE/" \
       -e "s/@MINSDK@/$2/; s/@TARGETSDK@/$3/" app/AndroidManifest.xml > $W/AndroidManifest.xml
   if [ "$f" = basic ]; then sed -i.bak '/<!-- FULL-ONLY -->/,/<!-- \/FULL-ONLY -->/d' $W/AndroidManifest.xml; fi
-  "$BT/aapt2$EXE" link --manifest $W/AndroidManifest.xml -I "$JAR" -o $W/base.apk
+  "$BT/aapt2$EXE" link --manifest $W/AndroidManifest.xml -I "$JAR" -o $W/base.apk $WORK/res.zip
   cp $WORK/dex/classes.dex $W/
   (cd $W && "$JBIN/jar$EXE" --update --no-manifest --file base.apk classes.dex)
   "$BT/zipalign$EXE" -f -p 4 $W/base.apk $W/aligned.apk

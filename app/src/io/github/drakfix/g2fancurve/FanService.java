@@ -143,7 +143,10 @@ public class FanService extends Service {
         // Retroid rewrites the charge switches ~3 s after a screen event: look closely right after each one.
         rec = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
-                if (h == null || i.getAction() == null || !ChargeLimiter.isOn(c)) return;
+                if (h == null || i.getAction() == null) return;
+                // fan curve: don't wait out the 10 s screen-off interval after the screen comes back
+                if (Intent.ACTION_SCREEN_ON.equals(i.getAction()) && curveOn) h.post(() -> { if (curveOn) { curveGen++; tick(); } });
+                if (!ChargeLimiter.isOn(c)) return;
                 if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                     try { wl.acquire(20000); } catch (Exception ignored) { }   // keep the CPU up for the fast checks
                 }
@@ -454,6 +457,24 @@ public class FanService extends Service {
             if (type.startsWith("sys-therm-") && readInt(z.getPath() + "/temp") > 0) skinZones.add(z.getPath() + "/temp");
         }
     }
+    // temperatures for the app screen, readable without the curve running
+    private static volatile List<String> uiSkin;
+    static int socTemp() { return readInt(Z0); }
+    static int skinTemp() {
+        List<String> zs = uiSkin;
+        if (zs == null) {
+            zs = new ArrayList<>();
+            File[] zones = new File("/sys/class/thermal").listFiles();
+            if (zones != null) for (File z : zones) {
+                if (z.getName().startsWith("thermal_zone") && readStr(z.getPath() + "/type").startsWith("sys-therm-")
+                        && readInt(z.getPath() + "/temp") > 0) zs.add(z.getPath() + "/temp");
+            }
+            uiSkin = zs;
+        }
+        int m = 0;
+        for (String f : zs) m = Math.max(m, readInt(f));
+        return m;
+    }
     private int skin() {
         int m = 0;
         for (String f : skinZones) m = Math.max(m, readInt(f));
@@ -525,6 +546,7 @@ public class FanService extends Service {
             shownStatus = t;
             nm.notify(NOTIF_ID, buildNotification(t));
             FanTileService.refresh(this);
+            ChargeTileService.refresh(this);
         }
     }
     private Notification buildNotification(String text) {
@@ -533,7 +555,9 @@ public class FanService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, FanService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_menu_rotate)
+                .setSmallIcon(curveOn || !ChargeLimiter.isOn(this)
+                        ? getResources().getIdentifier("ic_tile_fan", "drawable", getPackageName())
+                        : android.R.drawable.ic_lock_idle_charging)
                 .setContentTitle(curveOn || !ChargeLimiter.isOn(this) ? "Fan curve" : "Charge limit")
                 .setContentText(text.split("\n")[0])
                 .setStyle(new Notification.BigTextStyle().bigText(text))
