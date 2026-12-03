@@ -19,8 +19,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VCODE=3
-VNAME=0.3.0
+VCODE=4
+VNAME=0.4.0
 PACKAGE=${PACKAGE:-io.github.drakfix.g2fancurve}
 DEBUGGABLE=${DEBUGGABLE:-false}
 OUT=dist

@@ -1,6 +1,6 @@
 # G2 Fan Curve
 
-A custom fan curve for the **Retroid Pocket G2** that lets the fan **switch off completely** when the device is cool, with no root needed.
+A custom fan curve and a **charge limiter** for the **Retroid Pocket G2**, with no root needed. The fan can **switch off completely** when the device is cool, and the battery can be held at a level you choose (for example 80%) while plugged in.
 
 The stock *Smart* fan mode on the G2 never stops the fan while the screen is on: it holds at least 24% (about 4,500 RPM) even at idle. This app replaces that with a curve that stays silent at idle and in light games, ramps up under load, and also watches the battery temperature.
 
@@ -28,6 +28,19 @@ What it was like on the developer's G2:
 - **NES, SNES, PS1-era ports:** the fan stays off, or at an inaudible 12–20%.
 - **Skate 3 port:** it reaches the 50% ceiling within about a minute of heavy load, and the hot step after about 5 minutes.
 - **Battery:** in Skate 3 it rose only about 0.3 °C per minute.
+
+## Charge limiter
+
+Holds the battery at a limit (50–95%, default 80%) while a charger is plugged in, so the cell isn't left at 100%. Turn it on in the app, pick the limit with the slider, done. It works in both versions, with or without the fan curve, and starts at boot.
+
+- **Why it needs an app:** the G2's *bypass charging* (Retroid's `is_charging_separation`) only holds the battery while the screen is on. About 3 seconds after the screen turns off, Retroid's code switches charging back on and the battery charges to 100% at around 4.6 A. The limiter watches for that and puts the switches back within about a second.
+- **At or above the limit:** charging stops and the charger powers the console directly (bypass), so the battery idles instead of cycling.
+- **Below the limit, or below 20%:** it steps aside and the switches go back to what Retroid would have set. Below 20% charging is never held back.
+- **Charge to 100% once:** a button for the days you need the full battery; it applies until full or unplugged.
+- **Battery health:** the app shows the fuel gauge's state of health and cycle count.
+- **How:** it writes `/sys/class/qcom-battery/charging_enable` and `charger_set_separation` (both world-writable; like the fan, this relies on SELinux being permissive). If a future firmware stops allowing that, the app says so and leaves charging alone.
+- **If the app is killed:** the switches stay as they were until Retroid next changes them (the next screen on/off), so at worst the battery charges as it did before.
+- Tested on one G2 with the charger plugged in (hold through screen-off, limit change, release, charge-to-100%-once, boot). Not tested: unplugged behaviour of the switches and other chargers.
 
 ## Two versions
 
@@ -96,7 +109,7 @@ Android may show an "app built for an older version of Android" note when you op
 
 It needs the Android SDK (build-tools plus *Android SDK Platform 35*) and a JDK 17+; no Gradle. It finds Android Studio's SDK and bundled JDK automatically, or you can set `ANDROID_HOME` and `JAVA_HOME`. By default it signs with a throwaway debug key; release builds pass `KEYSTORE`, `KEY_ALIAS` and `KEYSTORE_PASS`.
 
-`tools/` has on-device test scripts (load ramp, simulated charger, simulated battery temperature, tile). Run them with:
+`tools/` has on-device test scripts (load ramp, simulated charger, simulated battery temperature, tile, charge limiter; the limiter test needs a real charger). Run them with:
 
 ```bash
 adb push tools /data/local/tmp/g2fc

@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -43,6 +44,7 @@ public class FanService extends Service {
     static final String TAG = "FanCurve";
     static final String ACTION_STOP = "io.github.drakfix.g2fancurve.STOP";
     static final String EXTRA_TAKE_OVER = "take_over";
+    static final String ACTION_LIMITER = "io.github.drakfix.g2fancurve.LIMITER";   // charge-limiter settings changed
     static final String KEY_MODE = "fan_mode";
     static final String CHANNEL = "fan";
     static final int NOTIF_ID = 1;
@@ -65,7 +67,9 @@ public class FanService extends Service {
     static final int STOCK_IDLE = 12000;                  // 24%: what stock Smart runs at idle; used as a safe fallback
 
     static volatile String status = "Not running";
-    static volatile boolean running;
+    static volatile boolean running;      // the service is up (curve and/or charge limiter)
+    static volatile boolean curveOn;      // the fan curve loop is active
+    static volatile String limiterStatus = "";
 
     private HandlerThread thread;
     private Handler h;
@@ -82,6 +86,11 @@ public class FanService extends Service {
     private boolean startupReclaimUsed;
     static final long GRACE_MS = 90000;
     private String shownStatus = "";
+    private ChargeLimiter lim;
+    private int curveGen, limGen;
+    private long fastUntil;
+    private PowerManager.WakeLock wl;
+    private BroadcastReceiver rec;
 
     // ---------- persistent state (device-protected storage so it works before first unlock) ----------
     static SharedPreferences prefs(Context c) {
@@ -127,6 +136,26 @@ public class FanService extends Service {
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Fan curve", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
+
+        lim = new ChargeLimiter(this);
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "g2fancurve:limiter");
+        wl.setReferenceCounted(false);
+        // Retroid rewrites the charge switches ~3 s after a screen event: look closely right after each one.
+        rec = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                if (h == null || i.getAction() == null || !ChargeLimiter.isOn(c)) return;
+                if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                    try { wl.acquire(20000); } catch (Exception ignored) { }   // keep the CPU up for the fast checks
+                }
+                h.post(() -> { fastUntil = SystemClock.elapsedRealtime() + 15000; limKick(); });
+            }
+        };
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_POWER_CONNECTED);
+        f.addAction(Intent.ACTION_POWER_DISCONNECTED);
+        registerReceiver(rec, f, Context.RECEIVER_EXPORTED);
     }
 
     @Override
@@ -137,13 +166,8 @@ public class FanService extends Service {
         if (takeOver) setEnabled(this, true);   // an explicit start also enables auto-start at boot
 
         if (ACTION_STOP.equals(action)) {
-            if (h != null) {
-                h.removeCallbacksAndMessages(null);
-                h.post(this::stopCurve);
-            } else {
-                stopSelf();
-            }
-            return START_NOT_STICKY;
+            if (h != null) h.post(this::stopCurve); else stopSelf();
+            return ChargeLimiter.isOn(this) ? START_STICKY : START_NOT_STICKY;
         }
         if (thread == null) {
             thread = new HandlerThread("fan-curve");
@@ -151,7 +175,9 @@ public class FanService extends Service {
             h = new Handler(thread.getLooper());
             h.post(() -> begin(takeOver));
         } else if (takeOver) {
-            h.post(this::takeOver);
+            h.post(() -> { if (curveOn) takeOver(); else startCurve(true); });
+        } else if (ACTION_LIMITER.equals(action)) {
+            h.post(this::limKick);
         }
         return START_STICKY;
     }
@@ -160,14 +186,19 @@ public class FanService extends Service {
     public void onDestroy() {
         if (h != null) h.removeCallbacksAndMessages(null);
         if (thread != null) thread.quitSafely();
-        if (!userStop && readMode() == 0) {
+        try { unregisterReceiver(rec); } catch (Exception ignored) { }
+        if (wl != null && wl.isHeld()) wl.release();
+        lim.shutdown();
+        if (curveOn && !userStop && readMode() == 0) {
             // Killed without a user stop and the tile is on Off: never leave the fan stopped and uncontrolled.
             fanWriteRaw(1, STOCK_IDLE);
             log("destroyed without stop: fan set to 24% as a safety fallback");
         }
         running = false;
+        curveOn = false;
         inControl = false;
         status = "Not running";
+        limiterStatus = "";
         FanTileService.refresh(this);
         super.onDestroy();
     }
@@ -178,8 +209,18 @@ public class FanService extends Service {
         startedAt = SystemClock.elapsedRealtime();
         findSkinZones();
         readBattery(startedAt);
+        log("start pid=" + android.os.Process.myPid() + " fan_mode=" + readMode() + " plugged=" + plugged
+                + " charge_limit=" + (ChargeLimiter.isOn(this) ? ChargeLimiter.limit(this) + "%" : "off") + " skin_zones=" + skinZones);
+        if (takeOver || isEnabled(this)) startCurve(takeOver);
+        else { status = "Fan curve off"; refreshNotif(); }
+        limKick();
+    }
+
+    /** Start the fan-curve loop (the service may already be running for the charge limiter alone). */
+    private void startCurve(boolean takeOver) {
+        curveOn = true; userStop = false; yielding = false; fanOn = false; ema = -1; coolSince = 0; curveGen++;
+        startedAt = SystemClock.elapsedRealtime();
         int mode = readMode();
-        log("start pid=" + android.os.Process.myPid() + " fan_mode=" + mode + " plugged=" + plugged + " skin_zones=" + skinZones);
         if (takeOver) {
             takeOver();
         } else if (mode != 0 && canWriteMode(this) && wantControl(this) && (!plugged || keepOnCharger(this))) {
@@ -214,7 +255,9 @@ public class FanService extends Service {
         userStop = true;
         setEnabled(this, false);
         setWant(false);
-        if (readMode() == 0) {
+        boolean wasOn = curveOn;
+        curveGen++;
+        if (wasOn && readMode() == 0) {
             int orig = prefs(this).getInt("orig_mode", 4);
             if (orig <= 0) orig = 4;
             if (canWriteMode(this) && writeMode(orig)) {
@@ -223,13 +266,15 @@ public class FanService extends Service {
                 fanWriteRaw(1, STOCK_IDLE);
                 log("stop: fan left at 24%; set the fan tile to Smart for stock control");
             }
-        } else {
+        } else if (wasOn) {
             log("stop: fan_mode already " + readMode());
         }
-        running = false;
+        curveOn = false;
         inControl = false;
-        status = "Stopped";
+        status = "Fan curve off";
         FanTileService.refresh(this);
+        if (ChargeLimiter.isOn(this)) { refreshNotif(); return; }   // the charge limiter keeps the service up
+        running = false;
         new Handler(Looper.getMainLooper()).post(() -> {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
@@ -237,6 +282,7 @@ public class FanService extends Service {
     }
 
     private void tick() {
+        if (!curveOn) return;
         long now = SystemClock.elapsedRealtime();
         readBattery(now);
         int mode = readMode();
@@ -258,7 +304,7 @@ public class FanService extends Service {
             fanOn = false; ema = -1; inControl = false;
             setStatus("Stock control (fan tile: " + modeName(mode) + ")"
                     + (canWriteMode(this) ? "" : " · set the Fan tile to Off for the curve"));
-            h.postDelayed(this::tick, IDLE_INTERVAL_MS);
+            postTick(IDLE_INTERVAL_MS);
             return;
         }
         if (yielding) { log("resume: fan_mode back to 0"); yielding = false; }
@@ -269,7 +315,7 @@ public class FanService extends Service {
             if (screenOn) { log("screen off -> fan off"); fanWrite(0); }
             screenOn = false; fanOn = false; ema = -1;
             setStatus("Screen off · fan off");
-            h.postDelayed(this::tick, IDLE_INTERVAL_MS);
+            postTick(IDLE_INTERVAL_MS);
             return;
         }
         if (!screenOn) log("screen on");
@@ -324,7 +370,31 @@ public class FanService extends Service {
         String temps = Math.round(ema / 1000f) + " °C · skin " + Math.round(s / 1000f) + " °C · battery "
                 + (b > 0 ? String.format(Locale.US, "%.1f", b / 1000f) : "?") + " °C";
         setStatus(duty == 0 ? "Fan off · " + temps : "Fan " + duty * 100 / 50000 + "% · " + temps);
-        h.postDelayed(this::tick, INTERVAL_MS);
+        postTick(INTERVAL_MS);
+    }
+
+    private void postTick(long delay) {
+        final int g = curveGen;
+        h.postDelayed(() -> { if (g == curveGen && curveOn) tick(); }, delay);
+    }
+
+    // ---------- charge limiter loop ----------
+    /** Re-evaluate now and restart the limiter's timer chain (settings changed, screen or plug event). */
+    private void limKick() { limGen++; limTick(limGen); }
+
+    private void limTick(int g) {
+        if (g != limGen) return;
+        lim.check();
+        setLimStatus(lim.status());
+        if (!ChargeLimiter.isOn(this)) {
+            if (!curveOn) {   // nothing left to do: shut the service down
+                running = false;
+                new Handler(Looper.getMainLooper()).post(() -> { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); });
+            }
+            return;
+        }
+        long next = SystemClock.elapsedRealtime() < fastUntil ? 1000 : (lim.plugged() ? 10000 : 30000);
+        h.postDelayed(() -> limTick(g), next);
     }
 
     private int runDuty(int s, int b) {
@@ -446,11 +516,14 @@ public class FanService extends Service {
     }
 
     // ---------- notification ----------
-    private void setStatus(String s) {
-        status = s;
-        if (!s.equals(shownStatus)) {
-            shownStatus = s;
-            nm.notify(NOTIF_ID, buildNotification(s));
+    private void setStatus(String s) { status = s; refreshNotif(); }
+    private void setLimStatus(String s) { limiterStatus = s; refreshNotif(); }
+    static String composite() { return limiterStatus.isEmpty() ? status : status + "\n" + limiterStatus; }
+    private void refreshNotif() {
+        String t = composite();
+        if (!t.equals(shownStatus)) {
+            shownStatus = t;
+            nm.notify(NOTIF_ID, buildNotification(t));
             FanTileService.refresh(this);
         }
     }
@@ -459,16 +532,17 @@ public class FanService extends Service {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, FanService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_rotate)
-                .setContentTitle("Fan curve")
-                .setContentText(text)
+                .setContentTitle(curveOn || !ChargeLimiter.isOn(this) ? "Fan curve" : "Charge limit")
+                .setContentText(text.split("\n")[0])
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(new Notification.Action.Builder(null,
-                        canWriteMode(this) ? "Stop (back to Smart)" : "Stop", stop).build())
-                .build();
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        if (curveOn)
+            b.addAction(new Notification.Action.Builder(null, canWriteMode(this) ? "Stop (back to Smart)" : "Stop", stop).build());
+        return b.build();
     }
 }

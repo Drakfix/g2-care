@@ -14,6 +14,7 @@ import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -23,7 +24,10 @@ import java.util.ArrayDeque;
 
 /** Small status screen: current state, start/stop, and the tail of the log. */
 public class MainActivity extends Activity {
-    private TextView statusView, logView;
+    private TextView statusView, logView, limLabel, healthView;
+    private SeekBar limSeek;
+    private CheckBox limOnBox;
+    private Button limOnce;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
         @Override public void run() { update(); h.postDelayed(this, 2000); }
@@ -45,7 +49,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("G2 Fan Curve");
+        title.setText("G2 Fan Curve");   // fan curve + charge limit
         title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
@@ -94,6 +98,52 @@ public class MainActivity extends Activity {
         charger.setOnCheckedChangeListener((v, on) -> FanService.setKeepOnCharger(this, on));
         if (full) root.addView(charger);
 
+        // ---- charge limiter ----
+        TextView limTitle = new TextView(this);
+        limTitle.setText("Charge limit");
+        limTitle.setTextSize(18);
+        limTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        limTitle.setPadding(0, pad, 0, 0);
+        root.addView(limTitle);
+        TextView limHelp = new TextView(this);
+        limHelp.setText("Holds the battery at the limit while a charger is plugged in (bypass: the charger powers the console). "
+                + "Retroid normally charges to 100% whenever the screen is off; this stops that. Below 20% it always charges.");
+        root.addView(limHelp);
+        limLabel = new TextView(this);
+        limLabel.setTextSize(16);
+        SeekBar sb = new SeekBar(this);
+        limSeek = sb;
+        sb.setMax((ChargeLimiter.MAX_PCT - ChargeLimiter.MIN_PCT) / 5);
+        sb.setProgress((ChargeLimiter.limit(this) - ChargeLimiter.MIN_PCT) / 5);
+        CheckBox limOn = new CheckBox(this);
+        limOnBox = limOn;
+        limOn.setChecked(ChargeLimiter.isOn(this));
+        limOn.setOnCheckedChangeListener((v, on) -> { ChargeLimiter.setOn(this, on); limiterChanged(); });
+        limOn.setText("Limit charging");
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                limLabel.setText("Limit: " + (ChargeLimiter.MIN_PCT + p * 5) + "%");
+                if (user) ChargeLimiter.setLimit(MainActivity.this, ChargeLimiter.MIN_PCT + p * 5);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) { }
+            @Override public void onStopTrackingTouch(SeekBar s) { limiterChanged(); }
+        });
+        limLabel.setText("Limit: " + ChargeLimiter.limit(this) + "%");
+        Button once = new Button(this);
+        limOnce = once;
+        once.setText("Charge to 100% once");
+        once.setOnClickListener(v -> {
+            ChargeLimiter.setOnce(this, true);
+            if (!ChargeLimiter.isOn(this)) limOn.setChecked(true); else limiterChanged();
+        });
+        root.addView(limOn);
+        root.addView(limLabel);
+        root.addView(sb);
+        root.addView(once);
+        healthView = new TextView(this);
+        healthView.setText(ChargeLimiter.health());
+        root.addView(healthView);
+
         logView = new TextView(this);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setTextSize(11);
@@ -107,16 +157,34 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
 
+        handleExtras(getIntent());
         // adb: am start -n io.github.drakfix.g2fancurve/.MainActivity --ez start true   (same as the Start button)
         if (getIntent().getBooleanExtra("start", false)) start.performClick();
+    }
+
+    @Override protected void onNewIntent(Intent in) { super.onNewIntent(in); setIntent(in); handleExtras(in); }
+
+    /** adb: am start --activity-single-top -n io.github.drakfix.g2fancurve/.MainActivity --ei limit 80 --ez limiter true [--ez once true] */
+    private void handleExtras(Intent in) {
+        if (in.hasExtra("limit") || in.hasExtra("limiter") || in.hasExtra("once")) FanService.logStatic(this, "ui: charge-limit extras " + in.getExtras());
+        if (in.hasExtra("limit")) { ChargeLimiter.setLimit(this, in.getIntExtra("limit", ChargeLimiter.DEF_PCT)); limSeek.setProgress((ChargeLimiter.limit(this) - ChargeLimiter.MIN_PCT) / 5); limiterChanged(); }
+        if (in.hasExtra("limiter")) { limOnBox.setChecked(in.getBooleanExtra("limiter", false)); }
+        if (in.getBooleanExtra("once", false)) limOnce.performClick();
+    }
+
+    /** Tell the service the charge-limit settings changed (starts it if needed). */
+    private void limiterChanged() {
+        if (ChargeLimiter.isOn(this) || FanService.running)
+            startForegroundService(new Intent(this, FanService.class).setAction(FanService.ACTION_LIMITER));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(refresh); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(refresh); }
 
     private void update() {
-        String state = FanService.running ? FanService.status : (FanService.isEnabled(this) ? "Enabled, not running" : "Stopped");
+        String state = FanService.running ? FanService.composite() : (FanService.isEnabled(this) ? "Enabled, not running" : "Stopped");
         statusView.setText(state);
+        healthView.setText(ChargeLimiter.health());
         ArrayDeque<String> tail = new ArrayDeque<>();
         try (BufferedReader r = new BufferedReader(new FileReader(FanService.logFile(this)))) {
             String l;

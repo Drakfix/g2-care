@@ -47,7 +47,7 @@ public class FanTileService extends TileService {
         boolean on = FanService.inControl;
         t.setLabel("Fan curve");
         t.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        t.setSubtitle(on ? shortStatus(FanService.status) : (FanService.running ? "Stock control" : "Off · stock fan"));
+        t.setSubtitle(on ? shortStatus(FanService.status) : (FanService.curveOn ? "Stock control" : "Off · stock fan"));
         t.updateTile();
     }
 
