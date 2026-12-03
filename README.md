@@ -80,6 +80,20 @@ Both versions use the same app ID, so install only one. Moving from full to basi
 
 Android may show an "app built for an older version of Android" note when you open the full version. That's expected and harmless.
 
+### Full, without a PC (Shizuku or Termux)
+
+The full version only needs two shell-level commands, so a phone-side shell works too. *Not tested by the developer yet; the commands are the same as above.*
+
+- **Shizuku with `rish`:** start Shizuku, set up `rish` in Termux (or another terminal), put the APK in `/sdcard/Download`, then:
+  ```bash
+  rish -c "pm install --bypass-low-target-sdk-block /sdcard/Download/G2FanCurve-x.y.z-full-adb.apk"
+  rish -c "appops set io.github.drakfix.g2fancurve WRITE_SETTINGS allow"
+  ```
+- **A Shizuku-based installer app** also works if it offers the *bypass low target SDK block* option. An installer without that option hits the same "built for an older version of Android" block as the normal installer.
+- **Termux with `adb`:** turn on Wireless debugging on the G2, pair and connect Termux's `adb` to it, then run the two `adb` commands from the Full steps above.
+
+Shizuku (or Termux) is only needed to install. G2 Care doesn't use it afterwards.
+
 ## Using it
 
 - **App screen:** two cards. **Fan curve** shows the fan state with SoC, skin and battery temperatures (amber and red when warm or hot), a Start/Stop button and, in the full version, a switch to keep the curve while charging. **Charge limit** shows the battery level on a bar with the limit marked, the limiter's state, the *Limit charging* switch, a 50–95% slider, **Charge to 100% once**, and the battery health. *Show log* opens the recent log.
