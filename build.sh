@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build G2 Fan Curve without Gradle: aapt2 -> javac -> d8 -> zipalign -> apksigner.
+# Build G2 Care without Gradle: aapt2 -> javac -> d8 -> zipalign -> apksigner.
 #
 #   ./build.sh [full|basic|both]          (default: both)  -> dist/
 #
@@ -62,7 +62,7 @@ else
   if [ ! -f $KS ]; then
     mkdir -p build-keys
     "$JBIN/keytool$EXE" -genkeypair -keystore $KS -storepass $KS_PASS -keypass $K_PASS -alias $KS_ALIAS \
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G2 Fan Curve debug"
+        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G2 Care debug"
   fi
   echo "Signing with the local debug key (set KEYSTORE for release builds)"
 fi

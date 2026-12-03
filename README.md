@@ -1,6 +1,6 @@
 # G2 Care
 
-**G2 Care** is a custom fan curve and a **charge limiter** for the **Retroid Pocket G2**, with no root needed. The fan can **switch off completely** when the device is cool, and the battery can be held at a level you choose (for example 80%) while plugged in.
+**G2 Care** is a custom fan curve and a **charge limiter** for the **Retroid Pocket G2**, with no root needed. The fan can **switch off completely** when the device is cool, and the battery can be held at a level you choose (for example 80%) while plugged in. It has a dark-mode app screen and two Quick Settings tiles (**Fan curve** and **Charge limit**). Formerly called *G2 Fan Curve*.
 
 The stock *Smart* fan mode on the G2 never stops the fan while the screen is on: it holds at least 24% (about 4,500 RPM) even at idle. This app replaces that with a curve that stays silent at idle and in light games, ramps up under load, and also watches the battery temperature.
 
@@ -48,6 +48,7 @@ Holds the battery at a limit (50–95%, default 80%) while a charger is plugged 
 |---|---|---|
 | Install | Tap the APK, like any app | Needs a PC with adb (see below) |
 | Curve, hot step, battery rule, start at boot | ✅ | ✅ |
+| Charge limiter and its **Charge limit** tile | ✅ | ✅ |
 | On/off switch | Retroid's own **Fan** tile: **Off** = curve, any other mode = stock | Its own **Fan curve** Quick Settings tile |
 | Stop | Stops the curve and leaves the fan at 24%; then set Retroid's Fan tile to Smart | Stops the curve and puts Retroid's previous mode (Smart) back |
 | Charger plugged in | Retroid switches its Fan tile to Smart; set it back to Off to keep the curve | Switches back to the curve automatically (can be turned off in the app) |
@@ -64,6 +65,7 @@ Both versions use the same app ID, so install only one. Moving from full to basi
 1. Download `G2FanCurve-x.y.z.apk` from [Releases](../../releases) and open it on the G2. Allow installing from that source if asked.
 2. Open **G2 Care**, allow notifications, and tap **Start curve**.
 3. Pull down Quick Settings and set Retroid's **Fan** tile to **Off**. The app's notification now shows "Fan off · …".
+4. Optionally add the **Charge limit** tile (pencil icon → drag it in) and turn on **Limit charging** in the app.
 
 ### Full (adb)
 
@@ -74,16 +76,17 @@ Both versions use the same app ID, so install only one. Moving from full to basi
    adb shell appops set io.github.drakfix.g2fancurve WRITE_SETTINGS allow
    ```
 3. Open **G2 Care** on the G2. Android shows a one-time permission review screen: tap **Continue**. Then tap **Start curve**.
-4. Optionally add the **Fan curve** tile: Quick Settings → pencil icon → drag it in.
+4. Optionally add the **Fan curve** and **Charge limit** tiles: Quick Settings → pencil icon → drag them in.
 
 Android may show an "app built for an older version of Android" note when you open the full version. That's expected and harmless.
 
 ## Using it
 
-- **Notification:** shows the current state, for example `Fan 24% · 52 °C · skin 44 °C · battery 31.0 °C`, plus a Stop button.
-- **App screen:** the same status, Start/Stop, and the recent log.
+- **App screen:** two cards. **Fan curve** shows the fan state with SoC, skin and battery temperatures (amber and red when warm or hot), a Start/Stop button and, in the full version, a switch to keep the curve while charging. **Charge limit** shows the battery level on a bar with the limit marked, the limiter's state, the *Limit charging* switch, a 50–95% slider, **Charge to 100% once**, and the battery health. *Show log* opens the recent log.
+- **Quick Settings tiles:** **Fan curve** starts and stops the curve (full version; the basic version uses Retroid's Fan tile). **Charge limit** switches the limiter on and off and shows, for example, `80% · Waiting`, `Holding` or `Charging`. Both versions have this tile.
+- **Notification:** shows the current state, for example `Fan 24% · 52 °C · skin 44 °C · battery 31.0 °C`, with the limiter's state, plus a Stop button for the curve.
 - **Retroid's Fan tile** always wins: pick Smart, Sport, Quiet or Custom there and the app steps aside until the tile is back on **Off**.
-- **Uninstalling:** stop the curve first, so Retroid's Fan tile isn't left on Off with nothing driving the fan.
+- **Uninstalling:** stop the curve first, so Retroid's Fan tile isn't left on Off with nothing driving the fan. Turn the limiter off too, or the charging switches stay as they were until Retroid next changes them.
 
 ## How it works
 
@@ -109,7 +112,9 @@ Android may show an "app built for an older version of Android" note when you op
 
 It needs the Android SDK (build-tools plus *Android SDK Platform 35*) and a JDK 17+; no Gradle. It finds Android Studio's SDK and bundled JDK automatically, or you can set `ANDROID_HOME` and `JAVA_HOME`. By default it signs with a throwaway debug key; release builds pass `KEYSTORE`, `KEY_ALIAS` and `KEYSTORE_PASS`.
 
-`tools/` has on-device test scripts (load ramp, simulated charger, simulated battery temperature, tile, charge limiter; the limiter test needs a real charger). Run them with:
+The UI is built in code (no XML layouts) and the icons are vector drawables in `app/res/`, compiled with `aapt2`.
+
+`tools/` has on-device test scripts (load ramp, simulated charger, simulated battery temperature, fan tile, charge limiter, charge tile; the limiter test needs a real charger). Run them with:
 
 ```bash
 adb push tools /data/local/tmp/g2fc
