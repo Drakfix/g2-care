@@ -100,6 +100,7 @@ Shizuku (or Termux) is only needed to install. G2 Care doesn't use it afterwards
 - **Quick Settings tiles:** **Fan curve** starts and stops the curve (full version; the basic version uses Retroid's Fan tile). **Charge limit** switches the limiter on and off and shows, for example, `80% · Waiting`, `Holding` or `Charging`. Both versions have this tile.
 - **Notification:** shows the current state, for example `Fan 24% · 52 °C · skin 44 °C · battery 31.0 °C`, with the limiter's state, plus a Stop button for the curve.
 - **Retroid's Fan tile** always wins: pick Smart, Sport, Quiet or Custom there and the app steps aside until the tile is back on **Off**.
+- **"No fan access":** Android refused the app's writes to the fan, so the curve can't drive it. Set Retroid's Fan tile to Smart, and please open an issue with your firmware version (Settings → About) and the log. The charge limiter shows *no access to the charge switches* in the same case.
 - **Uninstalling:** stop the curve first, so Retroid's Fan tile isn't left on Off with nothing driving the fan. Turn the limiter off too, or the charging switches stay as they were until Retroid next changes them.
 
 ## How it works
@@ -107,6 +108,8 @@ Shizuku (or Termux) is only needed to install. G2 Care doesn't use it afterwards
 - **Fan hardware:** the G2's fan is driven through `/sys/class/gpio5_pwm2/`. `duty` is in ns of a 50,000 ns period (5000 = 10%), `state` switches it on or off, and `speed` is the tachometer RPM. These files are world-writable, so a normal app can drive the fan.
   - This only works because SELinux is in **permissive** mode on the G2's stock firmware: the policy would deny app access to these files, but permissive mode lets it through.
   - If a future firmware switches SELinux to enforcing, the app won't be able to drive the fan.
+  - Retroid's boot script (`/vendor/etc/init/hw/init.qcom.rc`) is what makes `state`, `duty` and `speed` world-writable. My G2 runs firmware 1.0.0.176 (the final OTA), where it does.
+  - If writing to these files fails, the app shows **No fan access** in the app, tile and notification instead of a fan speed. The full version also hands the fan back to Retroid's previous mode. With the basic version, set Retroid's Fan tile to Smart yourself.
 - **Stock control:** Retroid's settings app (`com.rp.settings`) runs the stock modes from the `system` setting `fan_mode`: 0 Off, 1 Quiet, 4 Smart, 5 Sport, 6 Custom.
   - On the G2, Smart is 24% below 48 °C, rising to 50% at 85 °C on `thermal_zone0`.
   - Quiet is a fixed 24% and Sport a fixed 50%. Custom is fixed between 50% and 70%.

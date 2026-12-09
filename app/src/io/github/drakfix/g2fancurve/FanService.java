@@ -70,13 +70,18 @@ public class FanService extends Service {
     static volatile boolean running;      // the service is up (curve and/or charge limiter)
     static volatile boolean curveOn;      // the fan curve loop is active
     static volatile String limiterStatus = "";
+    /** The last write to the fan's control files failed (e.g. Android denied access): the curve can't drive it. */
+    static volatile boolean fanBlocked;
+    static final long ERR_LOG_MS = 300000;   // repeat a still-failing write in the log every 5 min
+    static final String NO_ACCESS = "No fan access · permission denied · set Retroid's Fan tile to Smart";
 
     private HandlerThread thread;
     private Handler h;
     private PowerManager pm;
     private NotificationManager nm;
     private final List<String> skinZones = new ArrayList<>();
-    private boolean fanOn, yielding, screenOn = true, userStop, writeErrLogged, readErrLogged;
+    private boolean fanOn, yielding, screenOn = true, userStop, readErrLogged, handedBack;
+    private long lastWriteErrLog = -ERR_LOG_MS;
     private int ema = -1, duty;
     private long onSince, coolSince, lastLog = -100000, startedAt, pluggedAt = -100000;
     private boolean plugged, battInit;
@@ -223,6 +228,11 @@ public class FanService extends Service {
     private void startCurve(boolean takeOver) {
         curveOn = true; userStop = false; yielding = false; fanOn = false; ema = -1; coolSince = 0; curveGen++;
         startedAt = SystemClock.elapsedRealtime();
+        handedBack = false;
+        // Retroid's boot script makes the fan files writable for apps; if that didn't happen, say so up front.
+        // A later successful write clears this again.
+        fanBlocked = !new File(F + "duty").canWrite() || !new File(F + "state").canWrite();
+        if (fanBlocked) log("no write access to " + F + "duty/state: the curve can't drive the fan");
         int mode = readMode();
         if (takeOver) {
             takeOver();
@@ -306,7 +316,8 @@ public class FanService extends Service {
             }
             fanOn = false; ema = -1; inControl = false;
             setStatus("Stock control (fan tile: " + modeName(mode) + ")"
-                    + (canWriteMode(this) ? "" : " · set the Fan tile to Off for the curve"));
+                    + (fanBlocked ? " · no fan access (permission denied)"
+                       : canWriteMode(this) ? "" : " · set the Fan tile to Off for the curve"));
             postTick(IDLE_INTERVAL_MS);
             return;
         }
@@ -367,8 +378,22 @@ public class FanService extends Service {
         duty = target;
 
         if (now - lastLog >= 30000) {
-            log("z0=" + z + " ema=" + ema + " skin=" + s + " batt=" + b + " duty=" + duty + " rpm=" + readStr(F + "speed") + " " + why);
+            log("z0=" + z + " ema=" + ema + " skin=" + s + " batt=" + b + " duty=" + duty + " rpm=" + readStr(F + "speed") + " " + why
+                    + (fanBlocked ? " NO-ACCESS" : ""));
             lastLog = now;
+        }
+        if (fanBlocked) {
+            // Never show a speed we couldn't set. With the tile on Off nothing else runs the fan, so the full
+            // build hands control back to Retroid's mode; the basic build can only tell the user.
+            if (canWriteMode(this) && !handedBack) {
+                handedBack = true;
+                int orig = prefs(this).getInt("orig_mode", 4);
+                if (orig <= 0) orig = 4;
+                if (writeMode(orig)) log("no fan access: fan_mode -> " + modeName(orig) + " (stock control)");
+            }
+            setStatus(NO_ACCESS);
+            postTick(INTERVAL_MS);
+            return;
         }
         String temps = Math.round(ema / 1000f) + " °C · skin " + Math.round(s / 1000f) + " °C · battery "
                 + (b > 0 ? String.format(Locale.US, "%.1f", b / 1000f) : "?") + " °C";
@@ -493,11 +518,16 @@ public class FanService extends Service {
         if (state == 0) { writeFile(F + "duty", "0"); writeFile(F + "state", "0"); }
         else { writeFile(F + "state", "1"); writeFile(F + "duty", String.valueOf(d)); }
     }
-    private void writeFile(String path, String v) {
+    private boolean writeFile(String path, String v) {
         try (FileOutputStream o = new FileOutputStream(path)) {
             o.write(v.getBytes());
+            if (fanBlocked) { fanBlocked = false; log("fan writes work again"); }
+            return true;
         } catch (IOException e) {
-            if (!writeErrLogged) { log("fan write failed: " + path + ": " + e); writeErrLogged = true; }
+            fanBlocked = true;
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastWriteErrLog >= ERR_LOG_MS) { log("fan write failed: " + path + ": " + e); lastWriteErrLog = now; }
+            return false;
         }
     }
 

@@ -64,7 +64,8 @@ class ChargeLimiter {
     }
 
     private final Context ctx;
-    private boolean holding, forced, plugged, errLogged, unsupportedLogged, wasOn;
+    private boolean holding, forced, plugged, blocked, unsupportedLogged, wasOn;
+    private long lastErrLog = -FanService.ERR_LOG_MS;
     private int level;
     private String status = "";
 
@@ -123,6 +124,8 @@ class ChargeLimiter {
             if (forced) release("below the limit");
             status = tag + "charging · " + level + "%";
         }
+        // Never claim to hold or release when the switches refused the write.
+        if (blocked) status = tag + "no access to the charge switches (permission denied)";
     }
 
     /** Give the switches back to Retroid (service stopping). */
@@ -139,7 +142,7 @@ class ChargeLimiter {
 
     /** Make sure the switches read en/sep; write them (and log) only when they differ. */
     private void ensure(int en, int sep, String why) {
-        if (en == FanService.readInt(EN) && sep == FanService.readInt(SEP)) { forced = true; return; }
+        if (en == FanService.readInt(EN) && sep == FanService.readInt(SEP)) { forced = true; blocked = false; return; }
         put(EN, String.valueOf(en));
         put(SEP, String.valueOf(sep));
         forced = true;
@@ -161,8 +164,11 @@ class ChargeLimiter {
     private void put(String path, String v) {
         try (FileOutputStream o = new FileOutputStream(path)) {
             o.write(v.getBytes());
+            if (blocked) { blocked = false; log("switch writes work again"); }
         } catch (IOException e) {
-            if (!errLogged) { errLogged = true; log("write failed: " + path + ": " + e); }
+            blocked = true;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastErrLog >= FanService.ERR_LOG_MS) { lastErrLog = now; log("write failed: " + path + ": " + e); }
         }
     }
 

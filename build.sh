@@ -20,8 +20,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VCODE=7
-VNAME=0.5.1
+VCODE=8
+VNAME=0.5.2
 PACKAGE=${PACKAGE:-io.github.drakfix.g2fancurve}
 APPNAME=${APPNAME:-G2 Care}        # launcher label (no & or / in it: it goes through sed)
 DEBUGGABLE=${DEBUGGABLE:-false}

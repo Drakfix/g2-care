@@ -430,7 +430,8 @@ public class MainActivity extends Activity {
         boolean temps = p[0].startsWith("Fan ") && p.length > 1;   // the temperatures are shown as tiles
         fanSub.setText(p.length > 1 && !temps ? cap(p[1]) : "");
         fanSub.setVisibility(fanSub.getText().length() > 0 ? View.VISIBLE : View.GONE);
-        if (FanService.curveOn) setPill(fanPill, FanService.inControl ? "In control" : "Stock control", FanService.inControl);
+        if (FanService.curveOn && FanService.inControl && FanService.fanBlocked) setPill(fanPill, "No access", false);
+        else if (FanService.curveOn) setPill(fanPill, FanService.inControl ? "In control" : "Stock control", FanService.inControl);
         else setPill(fanPill, "Off", false);
         fanToggle.setText(FanService.curveOn ? (full ? "Stop (back to Smart)" : "Stop") : "Start curve");
 
